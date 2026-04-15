@@ -1,0 +1,14 @@
+{
+  "id": "search-autocomplete-imagery",
+  "name": "Product thumbnails in search autocomplete",
+  "hypothesis": "Adding product thumbnails to search suggestions will help customers identify the right product faster and increase click-through on suggestions.",
+  "journeySection": "Search & Discovery",
+  "status": "in-progress",
+  "outcome": "pending",
+  "upliftPercentage": null,
+  "metrics": [
+    { "name": "Suggestion CTR", "baseline": "—", "variant": "—" }
+  ],
+  "recommendations": [],
+  "tags": ["search", "discovery"]
+}

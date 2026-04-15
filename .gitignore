@@ -1,0 +1,13 @@
+node_modules
+.next
+out
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Generated data bundle – rebuilt by the ingestion pipeline.
+public/generated/
+
+# Optimised image cache – regenerated from /data on ingest.
+public/tests/

@@ -1,0 +1,19 @@
+{
+  "id": "checkout-sticky-cta",
+  "name": "Sticky checkout CTA on cart page",
+  "hypothesis": "Pinning the primary checkout CTA to the bottom of the viewport on mobile will reduce drop-off between cart and checkout.",
+  "journeySection": "Cart & Checkout",
+  "status": "completed",
+  "outcome": "win",
+  "upliftPercentage": 4.8,
+  "metrics": [
+    { "name": "Checkout start rate", "baseline": "62.1%", "variant": "65.0%", "delta": "+2.9pp" },
+    { "name": "Cart abandonment", "baseline": "37.9%", "variant": "35.0%", "delta": "-2.9pp" }
+  ],
+  "recommendations": [
+    { "text": "Ship sticky CTA to 100% of mobile cart traffic.", "actioned": true, "liveInProduct": true },
+    { "text": "Consider applying the same pattern on the basket preview drawer.", "actioned": false, "liveInProduct": false }
+  ],
+  "tags": ["mobile", "cart", "cta"],
+  "contributor": { "name": "Checkout squad", "squad": "Checkout" }
+}
