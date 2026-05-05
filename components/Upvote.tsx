@@ -2,10 +2,6 @@
 
 import { useEffect, useState } from 'react';
 
-/**
- * localStorage-backed "useful insight" pill. No backend – flags insights per
- * browser. See PLAN.md decision #1.
- */
 const KEY = 'coles-ab-test-lab:upvotes:v1';
 
 function load(): Record<string, boolean> {
@@ -21,8 +17,6 @@ function save(state: Record<string, boolean>) {
   window.localStorage.setItem(KEY, JSON.stringify(state));
 }
 
-// Very lightweight pub/sub so every card updates its baseline count when any
-// card is toggled.
 type Listener = () => void;
 const listeners = new Set<Listener>();
 function notify() {
@@ -30,12 +24,14 @@ function notify() {
 }
 
 export default function Upvote({ testId, baseline = 0 }: { testId: string; baseline?: number }) {
+  const [mounted, setMounted] = useState(false);
   const [, bump] = useState(0);
   const [active, setActive] = useState(false);
 
   useEffect(() => {
     const state = load();
     setActive(!!state[testId]);
+    setMounted(true);
     const l: Listener = () => bump((n) => n + 1);
     listeners.add(l);
     return () => {
@@ -53,9 +49,7 @@ export default function Upvote({ testId, baseline = 0 }: { testId: string; basel
     notify();
   };
 
-  // Derive the count on every render from localStorage so it stays in sync.
-  const state = load();
-  const mineCount = state[testId] ? 1 : 0;
+  const mineCount = mounted && active ? 1 : 0;
   const count = baseline + mineCount;
 
   return (
