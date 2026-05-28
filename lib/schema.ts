@@ -1,13 +1,9 @@
-import type { ABTest, TestStatus, TestOutcome } from './types';
-import { TEST_STATUSES, TEST_OUTCOMES } from './types';
+import type { ABTest, TestStatus } from './types';
+import { TEST_STATUSES } from './types';
 
-/**
- * Runtime validation for incoming test JSON. Used by both the ingestion
- * pipeline (fails fast with a helpful error) and the admin API.
- */
 export function validateTest(raw: unknown): {
   ok: true;
-  value: ABTest;
+  value: Omit<ABTest, 'images'>;
 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   if (!raw || typeof raw !== 'object') {
@@ -28,59 +24,42 @@ export function validateTest(raw: unknown): {
     return v;
   };
 
-  const id = str('id');
+  const testNumber = str('testNumber');
   const name = str('name');
-  const hypothesis = str('hypothesis');
-  const journeySection = str('journeySection');
+  const shortBlurb = str('shortBlurb', false);
+  const productArea = str('productArea');
   const status = str('status') as TestStatus;
   if (status && !TEST_STATUSES.includes(status)) {
     errors.push(`status must be one of ${TEST_STATUSES.join(', ')}`);
   }
-  const outcome = str('outcome') as TestOutcome;
-  if (outcome && !TEST_OUTCOMES.includes(outcome)) {
-    errors.push(`outcome must be one of ${TEST_OUTCOMES.join(', ')}`);
-  }
-
-  let uplift: number | null = null;
-  if (t.upliftPercentage !== undefined && t.upliftPercentage !== null) {
-    const n = Number(t.upliftPercentage);
-    if (Number.isNaN(n)) {
-      errors.push('upliftPercentage must be a number or null');
-    } else {
-      uplift = n;
-    }
-  }
+  const jiraUrl = str('jiraUrl', false);
+  const hypothesis = str('hypothesis', false);
+  const description = str('description', false);
+  const summary = str('summary', false);
+  const results = str('results', false);
+  const recommendation = str('recommendation', false);
 
   const metrics = Array.isArray(t.metrics) ? t.metrics : [];
-  const recommendations = Array.isArray(t.recommendations)
-    ? t.recommendations
-    : [];
 
   if (errors.length) return { ok: false, errors };
 
-  const now = new Date().toISOString();
-  const value: ABTest = {
-    id,
-    name,
-    hypothesis,
-    journeySection,
-    status,
-    outcome,
-    upliftPercentage: uplift,
-    metrics: metrics as ABTest['metrics'],
-    recommendations: recommendations as ABTest['recommendations'],
-    createdAt: (t.createdAt as string) || now,
-    updatedAt: now,
-    images: (t.images as ABTest['images']) || {
-      control: [],
-      variant: [],
-      exploration: [],
+  return {
+    ok: true,
+    value: {
+      testNumber,
+      name,
+      shortBlurb,
+      productArea,
+      status,
+      jiraUrl,
+      hypothesis,
+      description,
+      metrics: metrics as ABTest['metrics'],
+      summary,
+      results,
+      recommendation,
     },
-    workingOn: t.workingOn as ABTest['workingOn'],
-    contributor: t.contributor as ABTest['contributor'],
-    tags: (t.tags as string[]) || [],
   };
-  return { ok: true, value };
 }
 
 export function slugify(input: string): string {

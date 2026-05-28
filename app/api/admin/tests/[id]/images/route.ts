@@ -2,88 +2,51 @@ import { NextResponse } from 'next/server';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import {
-  assertDev,
-  IMAGE_SETS,
-  type ImageSet,
-  imageSetPath,
-  safeId,
-} from '@/lib/admin-io';
+import { assertDev, imagesDir, safeFolder } from '@/lib/admin-io';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_DIM = 1600;
-const ALLOWED = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/avif',
-]);
+const ALLOWED = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
 
-/**
- * Multipart image upload for a test. Accepts field `set` (control|variant|
- * exploration) and one or more `files`. Writes compressed webp copies into
- * /data/tests/<id>/images/<set> so the ingestion pipeline picks them up on
- * the next rebuild.
- */
 export async function POST(
   req: Request,
   { params }: { params: { id: string } },
 ) {
   try {
     assertDev();
-    const id = safeId(params.id);
+    const folder = safeFolder(params.id);
     const form = await req.formData();
-    const setRaw = String(form.get('set') || '');
-    if (!IMAGE_SETS.includes(setRaw as ImageSet)) {
-      return NextResponse.json(
-        { error: `set must be one of ${IMAGE_SETS.join(', ')}` },
-        { status: 400 },
-      );
-    }
-    const set = setRaw as ImageSet;
-
-    const files = form.getAll('files').filter((f): f is File => f instanceof File);
-    if (!files.length) {
-      return NextResponse.json({ error: 'no files provided' }, { status: 400 });
+    const imageName = String(form.get('name') || '');
+    if (!imageName) {
+      return NextResponse.json({ error: 'name is required (thumbnail, control, variant, or exploration-N)' }, { status: 400 });
     }
 
-    const destDir = imageSetPath(id, set);
+    const file = form.get('file');
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: 'file is required' }, { status: 400 });
+    }
+    if (file.type && !ALLOWED.has(file.type)) {
+      return NextResponse.json({ error: 'unsupported file type' }, { status: 400 });
+    }
+
+    const destDir = imagesDir(folder);
     await fs.mkdir(destDir, { recursive: true });
 
-    const written: string[] = [];
-    for (const file of files) {
-      if (file.type && !ALLOWED.has(file.type)) continue;
-      const buf = Buffer.from(await file.arrayBuffer());
-      const base =
-        file.name
-          .replace(/\.[^.]+$/, '')
-          .replace(/[^a-zA-Z0-9-_]+/g, '-')
-          .slice(0, 80) || `img-${Date.now()}`;
-      const outName = `${base}.webp`;
-      const outPath = path.join(destDir, outName);
+    const ext = path.extname(file.name).toLowerCase();
+    const outName = `${imageName}${ext}`;
+    const outPath = path.join(destDir, outName);
 
-      await sharp(buf, { failOn: 'none' })
-        .rotate()
-        .resize({
-          width: MAX_DIM,
-          height: MAX_DIM,
-          fit: 'inside',
-          withoutEnlargement: true,
-        })
-        .webp({ quality: 82 })
-        .toFile(outPath);
+    const buf = Buffer.from(await file.arrayBuffer());
+    await sharp(buf, { failOn: 'none' })
+      .rotate()
+      .resize({ width: MAX_DIM, height: MAX_DIM, fit: 'inside', withoutEnlargement: true })
+      .toFile(outPath);
 
-      written.push(outName);
-    }
-
-    return NextResponse.json({ ok: true, written });
+    return NextResponse.json({ ok: true, file: outName });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }
 
@@ -93,23 +56,16 @@ export async function DELETE(
 ) {
   try {
     assertDev();
-    const id = safeId(params.id);
+    const folder = safeFolder(params.id);
     const url = new URL(req.url);
-    const setRaw = url.searchParams.get('set') || '';
     const fileName = url.searchParams.get('file') || '';
-    if (!IMAGE_SETS.includes(setRaw as ImageSet) || !fileName) {
-      return NextResponse.json(
-        { error: 'set and file query params are required' },
-        { status: 400 },
-      );
+    if (!fileName) {
+      return NextResponse.json({ error: 'file query param required' }, { status: 400 });
     }
-    const target = path.join(imageSetPath(id, setRaw as ImageSet), path.basename(fileName));
+    const target = path.join(imagesDir(folder), path.basename(fileName));
     await fs.rm(target, { force: true });
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }

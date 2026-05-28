@@ -1,14 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ABTest } from './types';
-import { slugify, validateTest } from './schema';
+import { slugify } from './schema';
 
-/**
- * Admin-only filesystem helpers. These are imported from dev-only API routes
- * and never run during a production build.
- */
-
-export const DATA_ROOT = path.join(process.cwd(), 'data', 'tests');
+export const DATA_ROOT = path.join(process.cwd(), 'tests');
 
 export function assertDev() {
   if (process.env.NODE_ENV === 'production') {
@@ -16,100 +11,83 @@ export function assertDev() {
   }
 }
 
-export async function listTests(): Promise<ABTest[]> {
+function folderName(test: { testNumber: string; name: string }) {
+  return `${test.testNumber}-${slugify(test.name)}`;
+}
+
+export async function listTests(): Promise<(Omit<ABTest, 'images'> & { folder: string })[]> {
   await fs.mkdir(DATA_ROOT, { recursive: true });
   const entries = await fs.readdir(DATA_ROOT, { withFileTypes: true });
-  const results: ABTest[] = [];
+  const results: (Omit<ABTest, 'images'> & { folder: string })[] = [];
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith('.')) continue;
     const file = path.join(DATA_ROOT, e.name, 'test.json');
     try {
       const raw = await fs.readFile(file, 'utf8');
       const parsed = JSON.parse(raw);
-      parsed.id = e.name;
-      const check = validateTest(parsed);
-      if (check.ok) results.push(check.value);
+      results.push({ ...parsed, folder: e.name });
     } catch {
-      // Skip folders that don't have a valid test.json yet.
+      // skip
     }
   }
-  results.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   return results;
 }
 
-export async function readTest(id: string): Promise<ABTest | null> {
-  const safe = safeId(id);
-  const file = path.join(DATA_ROOT, safe, 'test.json');
+export async function readTest(folder: string): Promise<Record<string, unknown> | null> {
+  const file = path.join(DATA_ROOT, folder, 'test.json');
   try {
     const raw = await fs.readFile(file, 'utf8');
-    const parsed = JSON.parse(raw);
-    parsed.id = safe;
-    const check = validateTest(parsed);
-    return check.ok ? check.value : null;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
 }
 
-export async function writeTest(input: Partial<ABTest> & { name: string }): Promise<ABTest> {
-  const id = safeId(input.id || slugify(input.name));
-  const folder = path.join(DATA_ROOT, id);
-  await fs.mkdir(folder, { recursive: true });
+export async function writeTest(
+  input: Record<string, unknown>,
+  existingFolder?: string,
+): Promise<{ folder: string }> {
+  const testNumber = String(input.testNumber || '');
+  const name = String(input.name || '');
+  if (!testNumber || !name) throw new Error('testNumber and name are required');
 
-  // Merge with any existing record so we don't lose `createdAt` or images.
-  const existing = await readTest(id);
-  const now = new Date().toISOString();
-  const merged: ABTest = {
-    id,
-    name: input.name,
-    hypothesis: input.hypothesis ?? existing?.hypothesis ?? '',
-    journeySection: input.journeySection ?? existing?.journeySection ?? '',
-    status: input.status ?? existing?.status ?? 'proposed',
-    outcome: input.outcome ?? existing?.outcome ?? 'pending',
-    upliftPercentage:
-      input.upliftPercentage === undefined
-        ? (existing?.upliftPercentage ?? null)
-        : input.upliftPercentage,
-    metrics: input.metrics ?? existing?.metrics ?? [],
-    recommendations: input.recommendations ?? existing?.recommendations ?? [],
-    tags: input.tags ?? existing?.tags ?? [],
-    createdAt: existing?.createdAt || now,
-    updatedAt: now,
-    // The image array stored in test.json is only a breadcrumb; the ingestion
-    // pipeline rebuilds it from the folder on disk.
-    images: existing?.images || { control: [], variant: [], exploration: [] },
-    contributor: input.contributor ?? existing?.contributor,
-    workingOn: input.workingOn ?? existing?.workingOn,
-  };
+  const newFolder = folderName({ testNumber, name });
+  const folder = existingFolder || newFolder;
+  const dir = path.join(DATA_ROOT, folder);
+  await fs.mkdir(dir, { recursive: true });
 
-  const check = validateTest(merged);
-  if (!check.ok) {
-    throw new Error(check.errors.join('; '));
+  // If renaming, move the old folder
+  if (existingFolder && existingFolder !== newFolder) {
+    const oldDir = path.join(DATA_ROOT, existingFolder);
+    const newDir = path.join(DATA_ROOT, newFolder);
+    try {
+      await fs.rename(oldDir, newDir);
+    } catch {
+      // if old doesn't exist, just write to new
+    }
+    const file = path.join(newDir, 'test.json');
+    await fs.writeFile(file, JSON.stringify(input, null, 2) + '\n');
+    return { folder: newFolder };
   }
 
-  const file = path.join(folder, 'test.json');
-  // Keep the on-disk JSON lean – strip the derived images block.
-  const { images: _images, ...persisted } = merged;
-  await fs.writeFile(file, JSON.stringify(persisted, null, 2) + '\n');
-
-  return merged;
+  const file = path.join(dir, 'test.json');
+  await fs.writeFile(file, JSON.stringify(input, null, 2) + '\n');
+  return { folder };
 }
 
-export async function deleteTest(id: string) {
-  const safe = safeId(id);
-  const folder = path.join(DATA_ROOT, safe);
-  await fs.rm(folder, { recursive: true, force: true });
+export async function deleteTest(folder: string) {
+  const dir = path.join(DATA_ROOT, safeFolder(folder));
+  await fs.rm(dir, { recursive: true, force: true });
 }
 
-export function safeId(id: string) {
-  const cleaned = slugify(id);
-  if (!cleaned) throw new Error('Invalid id');
+export function safeFolder(f: string) {
+  const cleaned = f.replace(/[^a-zA-Z0-9._-]/g, '');
+  if (!cleaned) throw new Error('Invalid folder name');
   return cleaned;
 }
 
-export const IMAGE_SETS = ['control', 'variant', 'exploration'] as const;
-export type ImageSet = (typeof IMAGE_SETS)[number];
+export const IMAGE_NAMES = ['thumbnail', 'control', 'variant'] as const;
 
-export function imageSetPath(id: string, set: ImageSet) {
-  return path.join(DATA_ROOT, safeId(id), 'images', set);
+export function imagesDir(folder: string) {
+  return path.join(DATA_ROOT, safeFolder(folder), 'images');
 }

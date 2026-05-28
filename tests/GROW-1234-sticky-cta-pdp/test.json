@@ -1,0 +1,17 @@
+{
+  "testNumber": "GROW-1234",
+  "name": "Sticky CTA on PDP",
+  "shortBlurb": "Pin the add-to-cart button to the bottom of the viewport on mobile product pages.",
+  "productArea": "Shop",
+  "status": "completed",
+  "jiraUrl": "https://jira.coles.com.au/browse/GROW-1234",
+  "hypothesis": "Pinning the primary add-to-cart CTA to the bottom of the viewport on mobile PDP will reduce drop-off and increase add-to-cart rate by making the action always visible.",
+  "description": "On mobile PDP, the add-to-cart button scrolls out of view as the customer reads product details, reviews, and nutritional info. We tested a sticky variant that kept the CTA fixed at the bottom of the screen.",
+  "metrics": [
+    { "label": "Add to cart", "value": "+12%" },
+    { "label": "Conversion", "value": "+3.4%" }
+  ],
+  "summary": "The sticky CTA variant significantly outperformed the control across both primary metrics. Mobile add-to-cart rate lifted 12% with a corresponding 3.4% increase in conversion.",
+  "results": "Statistically significant at p < 0.01 across a 14-day test window with 120k unique visitors per variant. No negative impact on scroll depth or time on page.",
+  "recommendation": "Ship to 100% of mobile PDP traffic. Consider extending the pattern to the cart page and basket drawer."
+}

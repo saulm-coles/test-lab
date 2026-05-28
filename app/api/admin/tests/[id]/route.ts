@@ -11,15 +11,10 @@ export async function GET(
   try {
     assertDev();
     const test = await readTest(params.id);
-    if (!test) {
-      return NextResponse.json({ error: 'not found' }, { status: 404 });
-    }
-    return NextResponse.json({ test });
+    if (!test) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    return NextResponse.json({ test, folder: params.id });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 403 });
   }
 }
 
@@ -30,13 +25,10 @@ export async function PUT(
   try {
     assertDev();
     const body = await req.json();
-    const test = await writeTest({ ...body, id: params.id });
-    return NextResponse.json({ test });
+    const result = await writeTest(body, params.id);
+    return NextResponse.json(result);
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }
 
@@ -49,9 +41,6 @@ export async function DELETE(
     await deleteTest(params.id);
     return NextResponse.json({ ok: true });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }

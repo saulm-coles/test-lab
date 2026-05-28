@@ -4,46 +4,43 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import ColesLogo from './ColesLogo';
 
-/**
- * Sticky header with brand lock-up and primary nav.
- * The "Admin" link is only rendered in development so the static export
- * doesn't advertise it.
- */
 export default function Header() {
   const pathname = usePathname() || '/';
   const isDev = process.env.NODE_ENV !== 'production';
 
-  const links: { href: string; label: string }[] = [
-    { href: '/', label: 'Overview' },
-  ];
-  if (isDev) links.push({ href: '/admin', label: 'Admin' });
-
   return (
-    <header className="site-header">
-      <div className="site-header-inner">
-        <Link href="/" className="brand" aria-label="Coles A/B Test Lab home">
-          <span className="brand-logo">
-            <ColesLogo height={28} />
-          </span>
-          <span className="brand-divider" aria-hidden />
-          <span>
-            A/B Test Lab <span className="brand-subtitle">· Design &amp; Experimentation</span>
+    <header className="sticky top-0 z-20 bg-white border-b border-coles-stroke">
+      <div className="max-w-7xl mx-auto px-6 h-14 flex items-center gap-6">
+        <Link href="/" className="flex items-center gap-3 no-underline">
+          <ColesLogo height={24} />
+          <span className="w-px h-5 bg-coles-stroke" />
+          <span className="font-bold text-coles-dark text-sm">
+            Experiment Results
           </span>
         </Link>
-        <nav className="site-nav" aria-label="Primary">
-          {links.map((l) => {
-            const active = pathname === l.href;
-            return (
-              <Link
-                key={l.href}
-                href={l.href}
-                className={active ? 'active' : ''}
-                aria-current={active ? 'page' : undefined}
-              >
-                {l.label}
-              </Link>
-            );
-          })}
+        <nav className="ml-auto flex items-center gap-1 text-sm font-medium">
+          <Link
+            href="/"
+            className={`px-3 py-2 rounded-md ${
+              pathname === '/'
+                ? 'text-coles-red'
+                : 'text-coles-dark hover:bg-coles-surface'
+            }`}
+          >
+            Tests
+          </Link>
+          {isDev && (
+            <Link
+              href="/admin"
+              className={`px-3 py-2 rounded-md ${
+                pathname === '/admin'
+                  ? 'text-coles-red'
+                  : 'text-coles-dark hover:bg-coles-surface'
+              }`}
+            >
+              Admin
+            </Link>
+          )}
         </nav>
       </div>
     </header>

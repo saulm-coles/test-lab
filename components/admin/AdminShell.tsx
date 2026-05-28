@@ -1,20 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ABTest, TestOutcome, TestStatus } from '@/lib/types';
+import { useCallback, useEffect, useState } from 'react';
 import { emptyTest } from '@/lib/types';
-import ImageDropzone from './ImageDropzone';
-import type { ImageSet } from './types';
+import type { ABTest, TestStatus } from '@/lib/types';
 
+type TestEntry = Omit<ABTest, 'images'> & { folder: string };
 type Toast = { kind: 'info' | 'error'; text: string } | null;
 
-const STATUSES: TestStatus[] = ['proposed', 'in-progress', 'completed'];
-const OUTCOMES: TestOutcome[] = ['win', 'loss', 'inconclusive', 'pending'];
-
-async function api<T = unknown>(
-  input: string,
-  init?: RequestInit,
-): Promise<T> {
+async function api<T = unknown>(input: string, init?: RequestInit): Promise<T> {
   const res = await fetch(input, init);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -24,9 +17,9 @@ async function api<T = unknown>(
 }
 
 export default function AdminShell() {
-  const [tests, setTests] = useState<ABTest[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ABTest>(emptyTest());
+  const [tests, setTests] = useState<TestEntry[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  const [draft, setDraft] = useState(emptyTest());
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
   const [rebuildLog, setRebuildLog] = useState('');
@@ -34,65 +27,50 @@ export default function AdminShell() {
 
   const flash = useCallback((t: Toast) => {
     setToast(t);
-    if (t) window.setTimeout(() => setToast(null), 3000);
+    if (t) setTimeout(() => setToast(null), 3000);
   }, []);
 
   const refreshList = useCallback(async () => {
     try {
-      const data = await api<{ tests: ABTest[] }>('/api/admin/tests');
+      const data = await api<{ tests: TestEntry[] }>('/api/admin/tests');
       setTests(data.tests);
-      return data.tests;
     } catch (e) {
       flash({ kind: 'error', text: (e as Error).message });
-      return [];
     }
   }, [flash]);
 
-  useEffect(() => {
-    refreshList();
-  }, [refreshList]);
+  useEffect(() => { refreshList(); }, [refreshList]);
 
-  const isNew = !selectedId;
-  const canUpload = !isNew;
+  const isNew = !selectedFolder;
 
-  const selectTest = useCallback(
-    async (id: string) => {
-      try {
-        const { test } = await api<{ test: ABTest }>(`/api/admin/tests/${id}`);
-        setSelectedId(id);
-        setDraft(test);
-      } catch (e) {
-        flash({ kind: 'error', text: (e as Error).message });
-      }
-    },
-    [flash],
-  );
-
-  const newTest = () => {
-    setSelectedId(null);
-    setDraft(emptyTest());
+  const selectTest = async (folder: string) => {
+    try {
+      const { test } = await api<{ test: Record<string, unknown> }>(`/api/admin/tests/${folder}`);
+      setSelectedFolder(folder);
+      setDraft(test as unknown as ReturnType<typeof emptyTest>);
+    } catch (e) {
+      flash({ kind: 'error', text: (e as Error).message });
+    }
   };
 
+  const newTest = () => { setSelectedFolder(null); setDraft(emptyTest()); };
+
   const save = async () => {
-    if (!draft.name.trim()) {
-      flash({ kind: 'error', text: 'Name is required.' });
+    if (!draft.testNumber || !draft.name) {
+      flash({ kind: 'error', text: 'Test number and name are required.' });
       return;
     }
     setSaving(true);
     try {
-      const body = JSON.stringify(draft);
-      const endpoint = isNew
-        ? '/api/admin/tests'
-        : `/api/admin/tests/${selectedId}`;
+      const endpoint = isNew ? '/api/admin/tests' : `/api/admin/tests/${selectedFolder}`;
       const method = isNew ? 'POST' : 'PUT';
-      const { test } = await api<{ test: ABTest }>(endpoint, {
+      const result = await api<{ folder: string }>(endpoint, {
         method,
         headers: { 'content-type': 'application/json' },
-        body,
+        body: JSON.stringify(draft),
       });
       await refreshList();
-      setSelectedId(test.id);
-      setDraft(test);
+      setSelectedFolder(result.folder);
       flash({ kind: 'info', text: 'Saved.' });
     } catch (e) {
       flash({ kind: 'error', text: (e as Error).message });
@@ -102,10 +80,10 @@ export default function AdminShell() {
   };
 
   const remove = async () => {
-    if (!selectedId) return;
-    if (!confirm(`Delete ${draft.name || selectedId}? This cannot be undone.`)) return;
+    if (!selectedFolder) return;
+    if (!confirm(`Delete ${draft.name || selectedFolder}?`)) return;
     try {
-      await api(`/api/admin/tests/${selectedId}`, { method: 'DELETE' });
+      await api(`/api/admin/tests/${selectedFolder}`, { method: 'DELETE' });
       await refreshList();
       newTest();
       flash({ kind: 'info', text: 'Deleted.' });
@@ -114,36 +92,14 @@ export default function AdminShell() {
     }
   };
 
-  const uploadFiles = async (files: File[], setName: ImageSet) => {
-    if (!selectedId) return;
+  const uploadImage = async (name: string, file: File) => {
+    if (!selectedFolder) return;
     const fd = new FormData();
-    fd.append('set', setName);
-    files.forEach((f) => fd.append('files', f));
+    fd.append('name', name);
+    fd.append('file', file);
     try {
-      const res = await fetch(
-        `/api/admin/tests/${selectedId}/images`,
-        { method: 'POST', body: fd },
-      );
-      if (!res.ok) throw new Error((await res.json()).error);
-      flash({ kind: 'info', text: `Uploaded ${files.length} image(s).` });
-      await triggerIngest();
-      await selectTest(selectedId);
-    } catch (e) {
-      flash({ kind: 'error', text: (e as Error).message });
-    }
-  };
-
-  const removeImage = async (name: string, setName: ImageSet) => {
-    if (!selectedId) return;
-    try {
-      const res = await fetch(
-        `/api/admin/tests/${selectedId}/images?set=${setName}&file=${encodeURIComponent(name)}`,
-        { method: 'DELETE' },
-      );
-      if (!res.ok) throw new Error((await res.json()).error);
-      flash({ kind: 'info', text: 'Image removed.' });
-      await triggerIngest();
-      await selectTest(selectedId);
+      await fetch(`/api/admin/tests/${selectedFolder}/images`, { method: 'POST', body: fd });
+      flash({ kind: 'info', text: `Uploaded ${name}.` });
     } catch (e) {
       flash({ kind: 'error', text: (e as Error).message });
     }
@@ -169,8 +125,7 @@ export default function AdminShell() {
     }
   };
 
-  // --- draft field helpers ----------------------------------------------
-  const update = <K extends keyof ABTest>(key: K, value: ABTest[K]) =>
+  const update = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
   const updateMetric = (i: number, patch: Partial<ABTest['metrics'][number]>) =>
@@ -179,372 +134,181 @@ export default function AdminShell() {
       metrics: d.metrics.map((m, idx) => (idx === i ? { ...m, ...patch } : m)),
     }));
   const addMetric = () =>
-    setDraft((d) => ({
-      ...d,
-      metrics: [...d.metrics, { name: '', baseline: '', variant: '', delta: '' }],
-    }));
+    setDraft((d) => ({ ...d, metrics: [...d.metrics, { label: '', value: '' }] }));
   const removeMetric = (i: number) =>
     setDraft((d) => ({ ...d, metrics: d.metrics.filter((_, idx) => idx !== i) }));
 
-  const updateRec = (i: number, patch: Partial<ABTest['recommendations'][number]>) =>
-    setDraft((d) => ({
-      ...d,
-      recommendations: d.recommendations.map((r, idx) =>
-        idx === i ? { ...r, ...patch } : r,
-      ),
-    }));
-  const addRec = () =>
-    setDraft((d) => ({
-      ...d,
-      recommendations: [
-        ...d.recommendations,
-        { text: '', actioned: false, liveInProduct: false },
-      ],
-    }));
-  const removeRec = (i: number) =>
-    setDraft((d) => ({
-      ...d,
-      recommendations: d.recommendations.filter((_, idx) => idx !== i),
-    }));
-
-  const images = draft.images || { control: [], variant: [], exploration: [] };
-
-  const groupedList = useMemo(() => {
-    const by: Record<TestStatus, ABTest[]> = {
-      proposed: [],
-      'in-progress': [],
-      completed: [],
-    };
-    tests.forEach((t) => by[t.status]?.push(t));
-    return by;
-  }, [tests]);
-
   return (
-    <div className="admin-layout">
+    <div className="max-w-7xl mx-auto px-6 py-8 flex gap-6">
       {/* Sidebar */}
-      <aside className="admin-sidebar" aria-label="Tests">
-        <div style={{ display: 'flex', gap: 8, padding: 4 }}>
-          <button className="btn btn-primary" onClick={newTest} style={{ flex: 1 }}>
+      <aside className="w-64 shrink-0 hidden lg:block">
+        <div className="sticky top-[72px] border border-coles-stroke rounded-lg p-3">
+          <button onClick={newTest} className="w-full mb-3 px-3 py-2 bg-coles-red text-white rounded-md text-sm font-semibold hover:bg-coles-red-hover">
             + New test
           </button>
-          <button className="btn" onClick={refreshList} title="Refresh list">
-            ↻
-          </button>
-        </div>
-        {STATUSES.map((st) => {
-          const list = groupedList[st];
-          if (!list.length) return null;
-          return (
-            <div key={st} style={{ marginTop: 12 }}>
-              <div
-                className="admin-list-status"
-                style={{ padding: '6px 12px' }}
+          <div className="flex flex-col gap-0.5 max-h-[60vh] overflow-y-auto">
+            {tests.map((t) => (
+              <button
+                key={t.folder}
+                onClick={() => selectTest(t.folder)}
+                className={`text-left px-3 py-2 rounded-md text-sm ${
+                  selectedFolder === t.folder
+                    ? 'bg-coles-surface text-coles-red font-medium'
+                    : 'text-coles-dark hover:bg-coles-surface'
+                }`}
               >
-                {st.replace('-', ' ')} · {list.length}
-              </div>
-              <ul className="admin-list">
-                {list.map((t) => (
-                  <li key={t.id}>
-                    <button
-                      onClick={() => selectTest(t.id)}
-                      className={selectedId === t.id ? 'active' : ''}
-                    >
-                      {t.name || <em>Untitled</em>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-        {tests.length === 0 && (
-          <div className="empty" style={{ margin: 8, padding: 16 }}>
-            No tests yet. Create one →
+                <span className="block text-[11px] text-coles-dark-2 font-mono">{t.testNumber}</span>
+                {t.name || 'Untitled'}
+              </button>
+            ))}
+            {tests.length === 0 && (
+              <p className="text-xs text-coles-dark-2 text-center py-4">No tests yet</p>
+            )}
           </div>
-        )}
+        </div>
       </aside>
 
       {/* Editor */}
-      <section className="admin-main" aria-label="Editor">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            marginBottom: 16,
-          }}
-        >
-          <h2>{isNew ? 'New test' : `Edit · ${draft.name || draft.id}`}</h2>
-          <div style={{ fontSize: 13, color: 'var(--coles-dark-2)' }}>
-            ID: <code>{draft.id || '(generated on save)'}</code>
-          </div>
-        </div>
+      <div className="flex-1 min-w-0 border border-coles-stroke rounded-lg p-6">
+        <h2 className="text-lg font-bold mb-4">
+          {isNew ? 'New test' : `Edit · ${draft.name || selectedFolder}`}
+        </h2>
 
-        <div className="admin-grid">
-          <div className="field full">
-            <label>Test name</label>
-            <input
-              value={draft.name}
-              onChange={(e) => update('name', e.target.value)}
-              placeholder="e.g. Sticky checkout CTA on cart page"
-            />
-          </div>
-          <div className="field">
-            <label>Journey section</label>
-            <input
-              value={draft.journeySection}
-              onChange={(e) => update('journeySection', e.target.value)}
-              placeholder="e.g. Cart & Checkout"
-            />
-          </div>
-          <div className="field">
-            <label>Tags (comma separated)</label>
-            <input
-              value={(draft.tags || []).join(', ')}
-              onChange={(e) =>
-                update(
-                  'tags',
-                  e.target.value
-                    .split(',')
-                    .map((t) => t.trim())
-                    .filter(Boolean),
-                )
-              }
-              placeholder="mobile, cart, cta"
-            />
-          </div>
-
-          <div className="field">
-            <label>Status</label>
-            <select
-              value={draft.status}
-              onChange={(e) => update('status', e.target.value as TestStatus)}
-            >
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Test number" value={draft.testNumber} onChange={(v) => update('testNumber', v)} placeholder="GROW-1234" />
+          <Field label="Name" value={draft.name} onChange={(v) => update('name', v)} placeholder="Sticky CTA on PDP" />
+          <Field label="Product area" value={draft.productArea} onChange={(v) => update('productArea', v)} placeholder="Shop" />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wider text-coles-dark-2">Status</label>
+            <select value={draft.status} onChange={(e) => update('status', e.target.value as TestStatus)} className="px-3 py-2 border border-coles-stroke rounded-md text-sm">
+              <option value="in-progress">In progress</option>
+              <option value="completed">Completed</option>
+              <option value="proposed">Proposed</option>
             </select>
           </div>
-          <div className="field">
-            <label>Outcome</label>
-            <select
-              value={draft.outcome}
-              onChange={(e) => update('outcome', e.target.value as TestOutcome)}
-            >
-              {OUTCOMES.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
+          <div className="sm:col-span-2">
+            <Field label="Short blurb" value={draft.shortBlurb} onChange={(v) => update('shortBlurb', v)} placeholder="One-line summary for the card" />
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Jira URL" value={draft.jiraUrl || ''} onChange={(v) => update('jiraUrl', v)} placeholder="https://jira.coles.com.au/browse/GROW-1234" />
+          </div>
+          <div className="sm:col-span-2">
+            <TextArea label="Hypothesis" value={draft.hypothesis} onChange={(v) => update('hypothesis', v)} />
+          </div>
+          <div className="sm:col-span-2">
+            <TextArea label="Description" value={draft.description} onChange={(v) => update('description', v)} />
           </div>
 
-          <div className="field">
-            <label>Uplift %</label>
-            <input
-              type="number"
-              step="0.1"
-              value={draft.upliftPercentage ?? ''}
-              onChange={(e) =>
-                update(
-                  'upliftPercentage',
-                  e.target.value === '' ? null : Number(e.target.value),
-                )
-              }
-              placeholder="e.g. 4.8"
-            />
-          </div>
-          <div className="field">
-            <label>Contributor (name / squad)</label>
-            <input
-              value={draft.contributor?.name || ''}
-              onChange={(e) =>
-                update('contributor', {
-                  ...(draft.contributor || {}),
-                  name: e.target.value,
-                })
-              }
-              placeholder="Checkout squad"
-            />
-          </div>
-
-          <div className="field full">
-            <label>Hypothesis</label>
-            <textarea
-              value={draft.hypothesis}
-              onChange={(e) => update('hypothesis', e.target.value)}
-              placeholder="We believe that …"
-            />
-          </div>
-
-          {/* Metrics editor */}
-          <div className="field full">
-            <label>Metrics</label>
-            <div className="metric-editor">
+          {/* Metrics */}
+          <div className="sm:col-span-2">
+            <label className="text-xs font-semibold uppercase tracking-wider text-coles-dark-2 mb-2 block">Metrics</label>
+            <div className="border border-coles-stroke rounded-md p-3 flex flex-col gap-2">
               {draft.metrics.map((m, i) => (
-                <div className="metric-row-edit" key={i}>
-                  <input
-                    value={m.name}
-                    onChange={(e) => updateMetric(i, { name: e.target.value })}
-                    placeholder="Metric name"
-                  />
-                  <input
-                    value={String(m.baseline ?? '')}
-                    onChange={(e) => updateMetric(i, { baseline: e.target.value })}
-                    placeholder="Baseline"
-                  />
-                  <input
-                    value={String(m.variant ?? '')}
-                    onChange={(e) => updateMetric(i, { variant: e.target.value })}
-                    placeholder="Variant"
-                  />
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => removeMetric(i)}
-                    aria-label="Remove metric"
-                  >
-                    Remove
-                  </button>
+                <div key={i} className="flex gap-2 items-center">
+                  <input value={m.label} onChange={(e) => updateMetric(i, { label: e.target.value })} placeholder="Label" className="flex-1 px-3 py-2 border border-coles-stroke rounded-md text-sm" />
+                  <input value={m.value} onChange={(e) => updateMetric(i, { value: e.target.value })} placeholder="Value" className="w-32 px-3 py-2 border border-coles-stroke rounded-md text-sm" />
+                  <button onClick={() => removeMetric(i)} className="text-coles-red text-sm font-semibold px-2">Remove</button>
                 </div>
               ))}
-              <button className="btn" onClick={addMetric}>
-                + Add metric
-              </button>
+              <button onClick={addMetric} className="text-sm text-coles-dark font-medium border border-coles-stroke rounded-md px-3 py-1.5 w-fit hover:bg-coles-surface">+ Add metric</button>
             </div>
           </div>
 
-          {/* Recommendations editor */}
-          <div className="field full">
-            <label>Recommendations</label>
-            <div className="rec-editor">
-              {draft.recommendations.map((r, i) => (
-                <div className="rec-row" key={i}>
-                  <input
-                    value={r.text}
-                    onChange={(e) => updateRec(i, { text: e.target.value })}
-                    placeholder="Recommendation"
-                  />
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={r.actioned}
-                      onChange={(e) => updateRec(i, { actioned: e.target.checked })}
-                    />
-                    Actioned
-                  </label>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={!!r.liveInProduct}
-                      onChange={(e) =>
-                        updateRec(i, { liveInProduct: e.target.checked })
-                      }
-                    />
-                    Live in product
-                  </label>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => removeRec(i)}
-                    aria-label="Remove recommendation"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <button className="btn" onClick={addRec}>
-                + Add recommendation
-              </button>
-            </div>
-          </div>
+          <div className="sm:col-span-2"><TextArea label="Summary" value={draft.summary} onChange={(v) => update('summary', v)} /></div>
+          <div className="sm:col-span-2"><TextArea label="Results" value={draft.results} onChange={(v) => update('results', v)} /></div>
+          <div className="sm:col-span-2"><TextArea label="Recommendation" value={draft.recommendation} onChange={(v) => update('recommendation', v)} /></div>
 
-          {/* Image dropzones */}
-          <div className="field full">
-            <label style={{ marginBottom: 4 }}>Images</label>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                gap: 16,
-              }}
-            >
-              <ImageDropzone
-                label="Control"
-                setName="control"
-                onFiles={uploadFiles}
-                existing={images.control.map((i) => ({ src: i.src, name: i.originalName }))}
-                onRemove={removeImage}
-                disabled={!canUpload}
-              />
-              <ImageDropzone
-                label="Variant"
-                setName="variant"
-                onFiles={uploadFiles}
-                existing={images.variant.map((i) => ({ src: i.src, name: i.originalName }))}
-                onRemove={removeImage}
-                disabled={!canUpload}
-              />
-              <ImageDropzone
-                label="Exploration"
-                setName="exploration"
-                onFiles={uploadFiles}
-                existing={images.exploration.map((i) => ({ src: i.src, name: i.originalName }))}
-                onRemove={removeImage}
-                disabled={!canUpload}
-              />
+          {/* Image uploads */}
+          {selectedFolder && (
+            <div className="sm:col-span-2">
+              <label className="text-xs font-semibold uppercase tracking-wider text-coles-dark-2 mb-2 block">Images</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {['thumbnail', 'control', 'variant'].map((name) => (
+                  <div key={name} className="border border-dashed border-coles-stroke rounded-md p-4 text-center">
+                    <p className="text-xs font-semibold text-coles-dark-2 uppercase mb-2">{name}</p>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="text-xs"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadImage(name, f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="border border-dashed border-coles-stroke rounded-md p-4 text-center mt-3">
+                <p className="text-xs font-semibold text-coles-dark-2 uppercase mb-2">Exploration images</p>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="text-xs"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    files.forEach((f, i) => uploadImage(`exploration-${i + 1}`, f));
+                    e.target.value = '';
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
+          {!selectedFolder && (
+            <p className="sm:col-span-2 text-xs text-coles-dark-2">Save the test first to upload images.</p>
+          )}
         </div>
 
-        <div className="admin-action-bar">
-          <button
-            className="btn btn-primary"
-            onClick={save}
-            disabled={saving}
-          >
+        <div className="flex items-center gap-3 mt-6 pt-4 border-t border-coles-stroke">
+          <button onClick={save} disabled={saving} className="px-4 py-2 bg-coles-red text-white rounded-md text-sm font-semibold hover:bg-coles-red-hover disabled:opacity-50">
             {saving ? 'Saving…' : isNew ? 'Create test' : 'Save changes'}
           </button>
           {!isNew && (
-            <button className="btn btn-danger" onClick={remove}>
+            <button onClick={remove} className="px-4 py-2 border border-coles-stroke rounded-md text-sm font-semibold text-coles-red hover:bg-red-50">
               Delete
             </button>
           )}
-          <div className="spacer" />
-          <button
-            className="btn"
-            onClick={triggerIngest}
-            disabled={rebuilding}
-            title="Re-run ingestion so the public site reflects the latest data"
-          >
+          <div className="flex-1" />
+          <button onClick={triggerIngest} disabled={rebuilding} className="px-4 py-2 border border-coles-stroke rounded-md text-sm font-semibold text-coles-dark hover:bg-coles-surface disabled:opacity-50">
             {rebuilding ? 'Rebuilding…' : 'Rebuild site data'}
           </button>
         </div>
 
         {rebuildLog && (
-          <pre
-            style={{
-              marginTop: 16,
-              padding: 12,
-              background: 'var(--coles-surface-muted)',
-              border: '1px solid var(--coles-stroke)',
-              borderRadius: 6,
-              fontSize: 12,
-              whiteSpace: 'pre-wrap',
-              maxHeight: 260,
-              overflow: 'auto',
-            }}
-          >
+          <pre className="mt-4 p-3 bg-coles-surface border border-coles-stroke rounded-md text-xs whitespace-pre-wrap max-h-64 overflow-auto">
             {rebuildLog}
           </pre>
         )}
-      </section>
+      </div>
 
       {toast && (
-        <div className={`toast${toast.kind === 'error' ? ' error' : ''}`}>
+        <div className={`fixed bottom-6 right-6 px-4 py-3 rounded-md text-sm text-white shadow-lg ${toast.kind === 'error' ? 'bg-coles-red' : 'bg-coles-dark'}`}>
           {toast.text}
         </div>
       )}
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, placeholder }: {
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-semibold uppercase tracking-wider text-coles-dark-2">{label}</label>
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="px-3 py-2 border border-coles-stroke rounded-md text-sm focus:outline-none focus:border-coles-dark" />
+    </div>
+  );
+}
+
+function TextArea({ label, value, onChange }: {
+  label: string; value: string; onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs font-semibold uppercase tracking-wider text-coles-dark-2">{label}</label>
+      <textarea value={value} onChange={(e) => onChange(e.target.value)} rows={3} className="px-3 py-2 border border-coles-stroke rounded-md text-sm resize-y focus:outline-none focus:border-coles-dark" />
     </div>
   );
 }

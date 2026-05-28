@@ -1,0 +1,17 @@
+{
+  "testNumber": "GROW-1301",
+  "name": "Product thumbnails in search autocomplete",
+  "shortBlurb": "Show product images alongside search suggestions to help customers identify the right product faster.",
+  "productArea": "Shop",
+  "status": "in-progress",
+  "jiraUrl": "https://jira.coles.com.au/browse/GROW-1301",
+  "hypothesis": "Adding product thumbnails to the search autocomplete dropdown will increase click-through on suggestions and reduce search refinement steps.",
+  "description": "Currently the autocomplete dropdown shows text-only suggestions. This variant adds a 40x40 product thumbnail to each suggestion row, sourced from the product catalogue.",
+  "metrics": [
+    { "label": "Suggestion CTR", "value": "Measuring" },
+    { "label": "Search exits", "value": "Measuring" }
+  ],
+  "summary": "",
+  "results": "",
+  "recommendation": ""
+}

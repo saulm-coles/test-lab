@@ -10,10 +10,7 @@ export async function GET() {
     const tests = await listTests();
     return NextResponse.json({ tests });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 403 });
   }
 }
 
@@ -21,18 +18,12 @@ export async function POST(req: Request) {
   try {
     assertDev();
     const body = await req.json();
-    if (!body?.name) {
-      return NextResponse.json(
-        { error: 'name is required' },
-        { status: 400 },
-      );
+    if (!body?.testNumber || !body?.name) {
+      return NextResponse.json({ error: 'testNumber and name are required' }, { status: 400 });
     }
-    const test = await writeTest(body);
-    return NextResponse.json({ test }, { status: 201 });
+    const result = await writeTest(body);
+    return NextResponse.json(result, { status: 201 });
   } catch (err: unknown) {
-    return NextResponse.json(
-      { error: (err as Error).message },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
 }

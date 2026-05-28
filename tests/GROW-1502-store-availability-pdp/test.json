@@ -1,0 +1,17 @@
+{
+  "testNumber": "GROW-1502",
+  "name": "Real-time store availability on PDP",
+  "shortBlurb": "Show live stock levels for the customer's selected store directly on the product page.",
+  "productArea": "Omnichannel",
+  "status": "in-progress",
+  "jiraUrl": "https://jira.coles.com.au/browse/GROW-1502",
+  "hypothesis": "Displaying real-time store availability on PDP will increase click-and-collect conversion by reducing uncertainty about whether the product is in stock at the customer's preferred store.",
+  "description": "The variant adds a stock indicator below the add-to-cart button showing availability at the customer's selected store. If out of stock, alternative nearby stores with availability are suggested.",
+  "metrics": [
+    { "label": "Click & collect rate", "value": "Measuring" },
+    { "label": "Store switch rate", "value": "Measuring" }
+  ],
+  "summary": "",
+  "results": "",
+  "recommendation": ""
+}

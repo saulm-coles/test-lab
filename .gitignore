@@ -9,5 +9,6 @@ out
 # Generated data bundle – rebuilt by the ingestion pipeline.
 public/generated/
 
-# Optimised image cache – regenerated from /data on ingest.
+# Optimised image cache – regenerated from /tests on ingest.
 public/tests/
+.admin-stash/

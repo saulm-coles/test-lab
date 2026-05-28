@@ -1,0 +1,18 @@
+{
+  "testNumber": "GROW-1415",
+  "name": "AI-personalised homepage hero",
+  "shortBlurb": "Personalise the homepage hero banner using purchase history and browsing behaviour.",
+  "productArea": "AI and Personalisation",
+  "status": "completed",
+  "jiraUrl": "https://jira.coles.com.au/browse/GROW-1415",
+  "hypothesis": "Replacing the static homepage hero with a personalised variant driven by customer purchase history will increase hero engagement and downstream add-to-cart.",
+  "description": "The control shows a generic promotional hero banner. The variant uses a personalisation engine to show products and offers relevant to the individual customer based on their last 90 days of purchase and browse data.",
+  "metrics": [
+    { "label": "Hero CTR", "value": "+28%" },
+    { "label": "Add to cart (from hero)", "value": "+9.2%" },
+    { "label": "Overall conversion", "value": "+1.1%" }
+  ],
+  "summary": "Personalised hero drove significant uplift in engagement and downstream conversion. Hero CTR increased 28%, with a meaningful 9.2% lift in add-to-cart from the hero module.",
+  "results": "Test ran for 21 days across 450k unique visitors. All primary metrics reached statistical significance at p < 0.05.",
+  "recommendation": "Ship to 100%. Expand personalisation to secondary content modules on the homepage. Investigate extending to category landing pages."
+}
